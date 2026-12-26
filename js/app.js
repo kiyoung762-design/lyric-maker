@@ -357,6 +357,7 @@
     fill('fImage', LM.IMAGES, function (x) { return x.emoji ? x.emoji + ' ' + x.ko : '✦ ' + (x[lang] || x.ko); });
     fill('fRhyme', LM.RHYMES, function (r) { return r[lang] || r.ko; });
     $('fCombos').textContent = F.COMBOS.toLocaleString('en-US');
+    $('fCombosUnit').textContent = t('factory.combosUnit');
   }
 
   function setFactorySelects(song) {
