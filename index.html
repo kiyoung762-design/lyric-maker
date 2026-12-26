@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>리릭메이커 — 4분 가사 메이커 · 기타 코드 생성기</title>
-<meta name="description" content="장르 16종 · 무드 12 · 주제 20 · 이미지 20 · 라임 패턴 10으로 만드는 4분 풀곡 가사 메이커 「리릭메이커」. 리릭 팩토리 무한 조합, Suno 프롬프트, 가사를 넣으면 코드가 붙는 기타 코드 생성기(운지 다이어그램·카포·조옮김·스트럼 소리·PDF 악보). 100% 무료 · 가입 없음.">
+<meta name="description" content="장르 16종 · 무드 12 · 주제 20 · 이미지 20 · 라임 패턴 10으로 만드는 4분 풀곡 가사 메이커 「리릭메이커」. 리릭 팩토리 무한 조합, Suno 프롬프트, 가사를 넣으면 코드가 붙는 기타 코드 생성기(운지 다이어그램·카포·조옮김·스트럼 소리·PDF 악보), 기타 반주 + 가사 읽어주기(카라오케) 동시 재생. 100% 무료 · 가입 없음.">
 <meta name="theme-color" content="#140f0b">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="리릭메이커">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta property="og:title" content="🎤 리릭메이커 — 4분 가사 메이커 · 기타 코드 생성기">
-<meta property="og:description" content="장르 16종 4분 풀곡 가사 + 리릭 팩토리 무한 조합 + 기타 코드 생성기(운지·카포·조옮김·소리·PDF) | DAONSOFT">
+<meta property="og:description" content="장르 16종 4분 풀곡 가사 + 리릭 팩토리 무한 조합 + 기타 코드 생성기(운지·카포·조옮김·소리·PDF) + 기타+가사 카라오케 동시 재생 | DAONSOFT">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://kiyoung762-design.github.io/lyric-maker/og-cover.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -26,7 +26,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap">
-<link rel="stylesheet" href="./css/app.css?v=1">
+<link rel="stylesheet" href="./css/app.css?v=2">
 </head>
 <body>
 
@@ -90,6 +90,7 @@
         </div>
         <div class="ed-actions">
           <button type="button" id="edSuno" class="btn" data-i18n="editor.suno">✨ Suno 프롬프트</button>
+          <button type="button" id="edPreview" class="btn btn-gold" data-i18n="editor.preview">▶ 미리 듣기</button>
           <button type="button" id="edToChords" class="btn" data-i18n="editor.toChords">🎸 기타 코드로</button>
           <button type="button" id="edCopy" class="btn" data-i18n="editor.copy">📋 가사 복사</button>
           <button type="button" id="edClear" class="btn btn-ghost" data-i18n="editor.clear">🧹 비우기</button>
@@ -189,12 +190,23 @@
             <span id="chSubInfo" class="muted"></span>
           </div>
           <div class="ch-tools">
-            <button type="button" id="chPlay" class="btn btn-sm btn-gold" data-i18n="chords.play">▶ 전체 재생</button>
+            <button type="button" id="chPlay" class="btn btn-sm btn-gold" data-i18n="chords.karaokePlay">▶ 기타 + 가사 함께 듣기</button>
+            <button type="button" id="chGuitarOnly" class="btn btn-sm" data-i18n="chords.guitarOnly">🎸 기타만</button>
+            <button type="button" id="chStop" class="btn btn-sm btn-ghost" data-i18n="chords.stopBtn">⏹ 정지</button>
             <button type="button" id="chStyle" class="btn btn-sm">아르페지오</button>
+            <button type="button" id="chVocal" class="btn btn-sm" aria-pressed="true">🎤 보컬 ON</button>
+            <div class="stepper ch-tempo" role="group" aria-label="tempo">
+              <span class="stepper-lb" data-i18n="chords.tempo">템포</span>
+              <button type="button" id="tempoMinus" class="step-btn" aria-label="tempo down">−</button>
+              <b id="tempoVal">100%</b>
+              <button type="button" id="tempoPlus" class="step-btn" aria-label="tempo up">+</button>
+            </div>
             <button type="button" id="chPrint" class="btn btn-sm" data-i18n="chords.print">🖨 인쇄 / PDF</button>
             <button type="button" id="chTxt" class="btn btn-sm" data-i18n="chords.txt">⬇ .txt 저장</button>
           </div>
         </div>
+        <p class="ch-knote" data-i18n="chords.karaokeTip">AI 보컬이 아닌 가이드 리딩(TTS) + 기타 반주예요. 진짜 노래 멜로디는 에디터의 Suno 프롬프트를 복사해 보세요.</p>
+        <p class="ch-warn" id="chTtsWarn" hidden></p>
         <div class="ch-chords-used" id="chChordsUsed"></div>
         <div id="chChart" class="ch-chart"></div>
         <div class="diagram-bar" id="diagBar">
@@ -257,6 +269,7 @@
 <script src="./js/i18n.js"></script>
 <script src="./js/audio.js"></script>
 <script src="./js/chords.js"></script>
+<script src="./js/karaoke.js"></script>
 <script src="./js/app.js"></script>
 </body>
 </html>

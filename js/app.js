@@ -16,11 +16,12 @@
     tab: 'editor',
     editor: null,
     factory: { song: null, madeCount: LS.get('madeCount', 0) },
-    chords: { text: '', moodId: 'tender', keyId: 'C', transpose: 0, capo: 0, style: 'arp', chart: null, sel: null, playing: false },
+    chords: { text: '', moodId: 'tender', keyId: 'C', transpose: 0, capo: 0, style: 'arp', chart: null, sel: null, playing: false, mode: null, vocal: true, tempo: 1 },
     saved: LS.get('songs', [])
   };
   var sectionEls = {}; /* sectionId → {ta, est, rhyme, badge, card} */
   var chordRegistry = []; /* 클릭된 코드 객체 */
+  var chartRowEls = []; /* chart.lines 인덱스 → DOM 줄 */
   var saveTimer = null, toastTimer = null;
 
   /* ───────── 공통 ───────── */
@@ -55,6 +56,7 @@
 
   /* ───────── 탭 ───────── */
   function switchTab(name) {
+    if (state.tab === 'chords' && name !== 'chords' && state.chords.playing) stopKaraoke();
     state.tab = name;
     document.querySelectorAll('.tab').forEach(function (b) {
       var on = b.getAttribute('data-tab') === name;
@@ -568,13 +570,24 @@
     $('capoVal').textContent = state.chords.capo;
     var tr = state.chords.transpose;
     $('trVal').textContent = (tr > 0 ? '+' : '') + tr;
-    $('chStyle').textContent = state.chords.style === 'arp' || state.chords.style === 'arp7' ? t('chords.styleArp') : t('chords.styleStrum');
-    $('chPlay').textContent = state.chords.playing ? t('chords.stop') : t('chords.play');
+    var arp = state.chords.style === 'arp' || state.chords.style === 'arp7';
+    $('chStyle').textContent = arp ? t('chords.styleArp') : t('chords.styleStrum');
+    $('chStyle').classList.toggle('is-active', arp);
+    var playing = !!state.chords.playing;
+    var main = $('chPlay');
+    main.textContent = playing ? t('chords.karaokePlaying') : t('chords.karaokePlay');
+    main.classList.toggle('is-playing', playing);
+    $('chGuitarOnly').classList.toggle('is-active', playing && state.chords.mode === 'guitar');
+    $('chVocal').textContent = state.chords.vocal ? t('chords.vocalOn') : t('chords.vocalOff');
+    $('chVocal').setAttribute('aria-pressed', state.chords.vocal ? 'true' : 'false');
+    $('chVocal').classList.toggle('is-off', !state.chords.vocal);
+    $('tempoVal').textContent = Math.round(state.chords.tempo * 100) + '%';
   }
 
   function buildChordChart() {
     var txt = $('chLyrics').value;
     if (!txt.trim()) { toast(t('chords.needLyrics')); return; }
+    if (state.chords.playing) stopKaraoke();
     state.chords.text = txt;
     LS.set('chordsText', txt);
     var chart = C.buildChart(txt, {
@@ -585,6 +598,7 @@
     state.chords.sel = null;
     $('chHint').hidden = true;
     $('chOut').hidden = false;
+    $('chTtsWarn').hidden = true;
     renderChart(chart);
     updateChartInfo(chart);
     updatePrintArea(chart);
@@ -604,6 +618,7 @@
   function renderChart(chart) {
     var host = $('chChart'); host.innerHTML = '';
     chordRegistry = [];
+    chartRowEls = [];
     var lang = I18.getLang();
 
     /* 사용한 코드 목록 (중복 제거, 등장 순) */
@@ -615,12 +630,25 @@
       used.appendChild(chip);
     });
 
-    chart.lines.forEach(function (ln) {
-      if (ln.type === 'blank') { host.appendChild(el('div', 'cl is-blank')); return; }
-      if (ln.type === 'label') { host.appendChild(el('div', 'cl is-label', ln.text)); return; }
-      var row = el('div', 'cl');
+    chart.lines.forEach(function (ln, lnIdx) {
+      if (ln.type === 'blank') {
+        var bl = el('div', 'cl is-blank');
+        host.appendChild(bl); chartRowEls[lnIdx] = bl;
+        return;
+      }
+      if (ln.type === 'label') {
+        var lb = el('div', 'cl is-label', ln.text);
+        lb.dataset.line = lnIdx;
+        host.appendChild(lb); chartRowEls[lnIdx] = lb;
+        return;
+      }
+      var row = el('div', 'cl cl-line');
+      row.dataset.line = lnIdx;
       row.dataset.name = ln.chords.map(function (c) { return c.name; }).join(' ');
+      row.setAttribute('tabindex', '0');
+      row.setAttribute('title', t('chords.lineTap'));
       var posArr = ln.chords.map(function (c) { return c.pos; });
+      var regs = [];
       for (var i = 0; i < ln.chords.length; i++) {
         var start = posArr[i];
         var end = i + 1 < posArr.length ? posArr[i + 1] : ln.text.length;
@@ -631,12 +659,28 @@
         btn.setAttribute('aria-label', ln.chords[i].name + ' chord');
         var regIdx = chordRegistry.length;
         chordRegistry.push(ln.chords[i]);
+        regs.push(regIdx);
         btn.dataset.reg = regIdx;
-        btn.addEventListener('click', function () { selectChord(parseInt(this.dataset.reg, 10)); });
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          selectChord(parseInt(this.dataset.reg, 10));
+        });
         ck.appendChild(btn);
         ck.appendChild(el('span', 'lt', seg));
         row.appendChild(ck);
       }
+      ln.__regs = regs;
+      row.addEventListener('click', function (e) {
+        if (e.target && e.target.closest && e.target.closest('.ch-b')) return;
+        if (state.chords.chart) startKaraoke(lnIdx, state.chords.mode === 'guitar' ? { guitarOnly: true } : {});
+      });
+      row.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target === row) {
+          e.preventDefault();
+          startKaraoke(lnIdx, state.chords.mode === 'guitar' ? { guitarOnly: true } : {});
+        }
+      });
+      chartRowEls[lnIdx] = row;
       host.appendChild(row);
     });
     /* 첫 코드 선택 표시 */
@@ -656,6 +700,13 @@
     }).join(' · ');
   }
 
+  function showChordDiagram(ch) {
+    if (!ch) return;
+    $('chDiagram').innerHTML = C.diagramSVG(ch.shape, ch.name);
+    $('chDiagName').textContent = ch.name;
+    $('chDiagSub').textContent = fmtFingering(ch.shape);
+  }
+
   function selectChord(idx, silent) {
     var ch = chordRegistry[idx];
     if (!ch) return;
@@ -663,20 +714,15 @@
     document.querySelectorAll('#chChart .ch-b').forEach(function (b) {
       b.classList.toggle('is-sel', b.dataset.reg === String(idx));
     });
-    $('chDiagram').innerHTML = C.diagramSVG(ch.shape, ch.name);
-    $('chDiagName').textContent = ch.name;
-    var sub = document.getElementById('chDiagram').__sub || '';
-    $('chDiagSub').textContent = fmtFingering(ch.shape);
+    showChordDiagram(ch);
     if (!silent) A.playChord(ch.frets);
   }
 
   function setChordOpt(key, val) {
     state.chords[key] = val;
+    if (state.chords.playing) stopKaraoke();
     updateChordControls();
     if (state.chords.chart) {
-      A.stopProgression();
-      state.chords.playing = false;
-      updateChordControls();
       state.chords.chart = C.buildChart(state.chords.text, {
         moodId: state.chords.moodId, keyId: state.chords.keyId, transpose: state.chords.transpose, capo: state.chords.capo,
         title: state.editor.title || ''
@@ -687,31 +733,123 @@
     }
   }
 
-  function chordPlayToggle() {
-    if (state.chords.playing) {
-      A.stopProgression();
-      state.chords.playing = false;
-      clearPlaying();
-      updateChordControls();
-      return;
-    }
-    var chart = state.chords.chart;
-    if (!chart || !chart.progression.length) { toast(t('chords.needLyrics')); return; }
-    state.chords.playing = true;
-    updateChordControls();
-    var ok = A.playProgression(chart.progression, chart.bpm, state.chords.style,
-      function (barIdx, chord) {
-        document.querySelectorAll('#chChart .ch-b').forEach(function (b) {
-          b.classList.toggle('is-playing', b.textContent === chord.name);
+  /* ── 카라오케: 기타 반주 + 가사 읽어주기(TTS) 동시 재생 ── */
+  function buildKaraokeSteps(chart) {
+    var steps = [], lines = chart.lines;
+    var fallback = chart.chords.length ? chart.chords[0] : null;
+    lines.forEach(function (ln, i) {
+      if (ln.type === 'label') {
+        var next = null;
+        for (var j = i + 1; j < lines.length; j++) {
+          if (lines[j].type === 'line' && lines[j].chords && lines[j].chords.length) { next = lines[j].chords[0]; break; }
+          if (lines[j].type === 'label') break;
+        }
+        var ch = next || fallback;
+        if (!ch) return;
+        var inst = /인트로|간주|인터루드|intro|interlude|outro|間奏|イントロ|アウトロ|instrumental/i.test(ln.text);
+        steps.push({ kind: 'label', line: i, text: ln.text, chords: [ch], regs: [null], bars: inst ? 2 : 1 });
+      } else if (ln.type === 'line') {
+        if (!ln.chords || !ln.chords.length) return;
+        fallback = ln.chords[ln.chords.length - 1];
+        steps.push({
+          kind: 'line', line: i, text: ln.text, chords: ln.chords.slice(),
+          regs: (ln.__regs || []).slice(), bars: Math.max(1, ln.chords.length)
         });
-        var rows = document.querySelectorAll('#chChart .cl');
-        rows.forEach(function (r) { r.classList.toggle('is-playing', false); });
-      },
-      function () { state.chords.playing = false; clearPlaying(); updateChordControls(); });
-    if (!ok) { state.chords.playing = false; updateChordControls(); }
+      }
+    });
+    return steps;
   }
-  function clearPlaying() {
-    document.querySelectorAll('#chChart .is-playing').forEach(function (n) { n.classList.remove('is-playing'); });
+
+  function startKaraoke(fromLineIdx, opts) {
+    opts = opts || {};
+    var chart = state.chords.chart;
+    if (!chart) { toast(t('chords.needLyrics')); return; }
+    var steps = buildKaraokeSteps(chart);
+    if (!steps.length) { toast(t('chords.needLyrics')); return; }
+    var startStep = 0;
+    if (fromLineIdx != null) {
+      for (var i = 0; i < steps.length; i++) { if (steps[i].line >= fromLineIdx) { startStep = i; break; } }
+    }
+    var guitarOnly = !!opts.guitarOnly;
+    state.chords.vocal = !guitarOnly;
+    state.chords.mode = guitarOnly ? 'guitar' : 'karaoke';
+    clearKaraokeHighlight();
+    var warn = $('chTtsWarn');
+    if (warn) warn.hidden = true;
+    if (!guitarOnly && !LM.Karaoke.ttsSupported()) karaokeNotice('unsupported');
+    var ok = LM.Karaoke.start({
+      steps: steps, startIndex: startStep, bpm: chart.bpm, tempo: state.chords.tempo, style: state.chords.style,
+      vocal: !guitarOnly,
+      onStep: karaokeOnStep, onChord: karaokeOnChord, onNotice: karaokeNotice, onBeat: karaokeOnBeat, onEnd: karaokeOnEnd
+    });
+    state.chords.playing = !!ok;
+    if (!ok) state.chords.mode = null;
+    $('chOut').classList.toggle('is-live', !!ok);
+    updateChordControls();
+  }
+
+  function stopKaraoke() {
+    var had = LM.Karaoke.stop(); /* onEnd → karaokeOnEnd */
+    if (!had) { karaokeOnEnd(); }
+  }
+
+  function karaokeOnEnd() {
+    state.chords.playing = false;
+    state.chords.mode = null;
+    $('chOut').classList.remove('is-live');
+    var bar = $('diagBar');
+    if (bar) bar.classList.remove('is-pulse', 'is-pulse-strong');
+    clearKaraokeHighlight();
+    updateChordControls();
+  }
+
+  function karaokeNotice(kind) {
+    var w = $('chTtsWarn');
+    if (!w) return;
+    w.textContent = kind === 'unsupported' ? t('chords.ttsUnsupported') : t('chords.ttsFailed');
+    w.hidden = false;
+  }
+
+  function karaokeOnStep(step) {
+    chartRowEls.forEach(function (r, i) {
+      if (!r) return;
+      r.classList.toggle('is-done', i < step.line && r.classList.contains('cl-line'));
+      r.classList.toggle('is-playing', i === step.line);
+    });
+    var cur = chartRowEls[step.line];
+    if (cur && cur.scrollIntoView) {
+      try { cur.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { try { cur.scrollIntoView(); } catch (e2) {} }
+    }
+  }
+
+  function karaokeOnChord(step, chordIdx) {
+    var reg = step.regs ? step.regs[chordIdx] : null;
+    document.querySelectorAll('#chChart .ch-b').forEach(function (b) {
+      b.classList.toggle('is-playing', reg != null && b.dataset.reg === String(reg));
+    });
+    if (reg != null) selectChord(reg, true);
+    else if (step.chords && step.chords[chordIdx]) showChordDiagram(step.chords[chordIdx]);
+  }
+
+  /* 스트럼 박자에 맞춘 운지 카드 미세 맥동 */
+  function karaokeOnBeat(step, beatInBar) {
+    var bar = $('diagBar');
+    if (!bar) return;
+    bar.classList.remove('is-pulse', 'is-pulse-strong');
+    void bar.offsetWidth; /* 애니메이션 재시작 */
+    bar.classList.add(beatInBar === 0 ? 'is-pulse-strong' : 'is-pulse');
+  }
+
+  function clearKaraokeHighlight() {
+    document.querySelectorAll('#chChart .cl').forEach(function (r) { r.classList.remove('is-playing', 'is-done'); });
+    document.querySelectorAll('#chChart .ch-b.is-playing').forEach(function (b) { b.classList.remove('is-playing'); });
+  }
+
+  function bumpTempo(d) {
+    var v = Math.round((state.chords.tempo + d) * 10) / 10;
+    state.chords.tempo = Math.max(0.7, Math.min(1.3, v));
+    LM.Karaoke.setTempo(state.chords.tempo);
+    updateChordControls();
   }
 
   function updatePrintArea(chart) {
@@ -765,6 +903,7 @@
     setLang(next);
   }
   function setLang(l) {
+    if (state.chords.playing) stopKaraoke();
     I18.setLang(l);
     $('langBtn').textContent = l.toUpperCase();
     /* 동적 UI 다시 그리기 */
@@ -846,6 +985,15 @@
       buildChordChart();
       toast(t('toast.sentChords'));
     });
+    $('edPreview').addEventListener('click', function () {
+      var txt = editorLyricsPlain(true);
+      if (!txt) { toast(t('toast.emptyLyrics')); return; }
+      $('chLyrics').value = txt;
+      state.chords.text = txt; LS.set('chordsText', txt);
+      switchTab('chords');
+      buildChordChart();
+      if (state.chords.chart) startKaraoke(null, {});
+    });
 
     /* Suno */
     $('sunoClose').addEventListener('click', closeSuno);
@@ -920,12 +1068,32 @@
     $('trMinus').addEventListener('click', function () { setChordOpt('transpose', Math.max(-6, state.chords.transpose - 1)); });
     $('trPlus').addEventListener('click', function () { setChordOpt('transpose', Math.min(6, state.chords.transpose + 1)); });
     $('chMake').addEventListener('click', buildChordChart);
-    $('chPlay').addEventListener('click', chordPlayToggle);
+    $('chPlay').addEventListener('click', function () {
+      if (state.chords.playing && state.chords.mode === 'karaoke') { stopKaraoke(); return; }
+      if (!state.chords.chart) { toast(t('chords.needLyrics')); return; }
+      startKaraoke(null, {});
+    });
+    $('chGuitarOnly').addEventListener('click', function () {
+      if (state.chords.playing && state.chords.mode === 'guitar') { stopKaraoke(); return; }
+      if (!state.chords.chart) { toast(t('chords.needLyrics')); return; }
+      startKaraoke(null, { guitarOnly: true });
+    });
+    $('chStop').addEventListener('click', function () { stopKaraoke(); });
+    $('chVocal').addEventListener('click', function () {
+      state.chords.vocal = !state.chords.vocal;
+      if (state.chords.playing) {
+        state.chords.mode = state.chords.vocal ? 'karaoke' : 'guitar';
+        LM.Karaoke.setVocal(state.chords.vocal);
+      }
+      updateChordControls();
+    });
+    $('tempoMinus').addEventListener('click', function () { bumpTempo(-0.1); });
+    $('tempoPlus').addEventListener('click', function () { bumpTempo(0.1); });
     $('chStyle').addEventListener('click', function () {
       var cur = state.chords.style;
       state.chords.style = (cur === 'arp' || cur === 'arp7') ? 'strum' : 'arp';
+      LM.Karaoke.setStyle(state.chords.style);
       updateChordControls();
-      if (state.chords.playing) { A.stopProgression(); state.chords.playing = false; clearPlaying(); updateChordControls(); chordPlayToggle(); }
     });
     $('chPrint').addEventListener('click', function () {
       if (!state.chords.chart) { toast(t('chords.needLyrics')); return; }
@@ -946,8 +1114,10 @@
       buildChordChart();
     });
     $('chClear').addEventListener('click', function () {
+      if (state.chords.playing) stopKaraoke();
       $('chLyrics').value = ''; state.chords.text = ''; LS.set('chordsText', '');
       state.chords.chart = null; $('chOut').hidden = true; $('chHint').hidden = false;
+      $('chTtsWarn').hidden = true;
       toast(t('toast.cleared'));
     });
     $('chLyrics').addEventListener('input', function () { state.chords.text = this.value; LS.set('chordsText', this.value); });

@@ -4,6 +4,7 @@
 
   var ac = null, master = null;
   var cache = new Map();
+  var active = new Set(); /* 울리고 있는 현(정지 시 즉시 끊기 위해) */
   var OPEN_MIDI = [40, 45, 50, 55, 59, 64]; /* 6번줄 E2 → 1번줄 E4 */
   var pcNames = null; /* chords.js에서 주입 */
 
@@ -78,7 +79,15 @@
     var g = context.createGain();
     g.gain.value = gain;
     src.connect(g); g.connect(master);
+    active.add(src);
+    src.onended = function () { active.delete(src); };
     src.start(when);
+  }
+
+  /* 울리는 모든 현을 즉시 끊는다 (카라오케/진행 정지 공용) */
+  function stopSources() {
+    active.forEach(function (src) { try { src.stop(); } catch (e) {} });
+    active.clear();
   }
 
   /* 모양(frets[6], -1=뮤트) → 미디 배열 */
@@ -144,6 +153,12 @@
       if (prog.onEnd) prog.onEnd();
       prog = null;
     }
+    stopSources();
+  }
+
+  function stopAll() {
+    if (prog) { clearInterval(prog.timer); prog = null; }
+    stopSources();
   }
 
   function playProgression(chords, bpm, style, onStep, onEnd) {
@@ -211,6 +226,7 @@
 
   LM.Audio = {
     strum: strum, playChord: playChord, stopProgression: stopProgression, playProgression: playProgression,
+    stopSources: stopSources, stopAll: stopAll,
     shapeMidi: shapeMidi, getAC: getAC,
     isPlaying: function () { return !!prog; }
   };

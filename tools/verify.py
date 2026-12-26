@@ -136,12 +136,15 @@ async def run_mobile(pw, rep):
     await page.click('#chChart .ch-b >> nth=1'); await page.wait_for_timeout(300)
     rep['chord_click_diag'] = await page.text_content('#chDiagName')
     rep['chord_click_svg'] = await page.locator('#chDiagram svg .dg-svg, #chDiagram svg').count()
-    # 전체 재생 → 상태 변경
+    # 기타 + 가사 함께 듣기 (카라오케) → 상태 변경 → 정지
     await page.click('#chPlay'); await page.wait_for_timeout(900)
     rep['playing_label'] = await page.text_content('#chPlay')
-    rep['playing_highlight'] = await page.locator('#chChart .ch-b.is-playing').count()
+    rep['playing_live'] = await page.evaluate("document.getElementById('chOut').classList.contains('is-live')")
+    rep['playing_highlight'] = await page.locator('#chChart .cl.is-playing').count()
     await page.click('#chPlay'); await page.wait_for_timeout(300)
     rep['stopped_label'] = await page.text_content('#chPlay')
+    rep['stopped_live'] = await page.evaluate("document.getElementById('chOut').classList.contains('is-live')")
+    rep['stopped_highlight'] = await page.locator('#chChart .cl.is-playing').count()
     rep['mobile_overflow_chords'] = await overflow(page)
     if SHOTS:
         await page.screenshot(path=OUT + 'lyric_maker_guitar_m.png')
